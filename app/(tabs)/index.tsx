@@ -1,98 +1,204 @@
-import { Image } from 'expo-image';
-import { Platform, StyleSheet } from 'react-native';
+import { useCallback, useState } from 'react';
+import { Pressable, SectionList, StyleSheet, Text, View } from 'react-native';
+import { router, useFocusEffect } from 'expo-router';
+import { Session, listSessions } from '@/utils/storage';
 
-import { HelloWave } from '@/components/hello-wave';
-import ParallaxScrollView from '@/components/parallax-scroll-view';
-import { ThemedText } from '@/components/themed-text';
-import { ThemedView } from '@/components/themed-view';
-import { Link } from 'expo-router';
+const C = {
+  bg: '#1C0F0A',
+  card: '#2A1510',
+  accent: '#C8860A',
+  text: '#F5E6D3',
+  muted: '#8A7060',
+  border: '#3D2015',
+  perfect: '#4CAF50',
+};
 
+// ---------------------------------------------------------------------------
+// Group sessions by bean name
+// ---------------------------------------------------------------------------
+type BeanGroup = {
+  title: string;           // display name for the section header
+  data: Session[];         // sessions for this bean, newest first
+  perfectGrind?: Session;  // the one marked as perfect (if any)
+};
+
+function groupByBean(sessions: Session[]): BeanGroup[] {
+  // Build a map from lowercase bean name → sessions
+  const map = new Map<string, Session[]>();
+  for (const s of sessions) {
+    const key = s.beanName.toLowerCase().trim();
+    if (!map.has(key)) map.set(key, []);
+    map.get(key)!.push(s);
+  }
+
+  return Array.from(map.values())
+    .map(group => ({
+      title: group[0].beanName,
+      data: group,
+      perfectGrind: group.find(s => s.isPerfectGrind),
+    }))
+    // Sort groups so the one with the most recent session comes first
+    .sort((a, b) => b.data[0].id.localeCompare(a.data[0].id));
+}
+
+// ---------------------------------------------------------------------------
+// Home screen
+// ---------------------------------------------------------------------------
 export default function HomeScreen() {
-  return (
-    <ParallaxScrollView
-      headerBackgroundColor={{ light: '#A1CEDC', dark: '#1D3D47' }}
-      headerImage={
-        <Image
-          source={require('@/assets/images/partial-react-logo.png')}
-          style={styles.reactLogo}
-        />
-      }>
-      <ThemedView style={styles.titleContainer}>
-        <ThemedText type="title">Welcome!</ThemedText>
-        <HelloWave />
-      </ThemedView>
-      <ThemedView style={styles.stepContainer}>
-        <ThemedText type="subtitle">Step 1: Try it</ThemedText>
-        <ThemedText>
-          Edit <ThemedText type="defaultSemiBold">app/(tabs)/index.tsx</ThemedText> to see changes.
-          Press{' '}
-          <ThemedText type="defaultSemiBold">
-            {Platform.select({
-              ios: 'cmd + d',
-              android: 'cmd + m',
-              web: 'F12',
-            })}
-          </ThemedText>{' '}
-          to open developer tools.
-        </ThemedText>
-      </ThemedView>
-      <ThemedView style={styles.stepContainer}>
-        <Link href="/modal">
-          <Link.Trigger>
-            <ThemedText type="subtitle">Step 2: Explore</ThemedText>
-          </Link.Trigger>
-          <Link.Preview />
-          <Link.Menu>
-            <Link.MenuAction title="Action" icon="cube" onPress={() => alert('Action pressed')} />
-            <Link.MenuAction
-              title="Share"
-              icon="square.and.arrow.up"
-              onPress={() => alert('Share pressed')}
-            />
-            <Link.Menu title="More" icon="ellipsis">
-              <Link.MenuAction
-                title="Delete"
-                icon="trash"
-                destructive
-                onPress={() => alert('Delete pressed')}
-              />
-            </Link.Menu>
-          </Link.Menu>
-        </Link>
+  const [groups, setGroups] = useState<BeanGroup[]>([]);
+  const [loading, setLoading] = useState(true);
 
-        <ThemedText>
-          {`Tap the Explore tab to learn more about what's included in this starter app.`}
-        </ThemedText>
-      </ThemedView>
-      <ThemedView style={styles.stepContainer}>
-        <ThemedText type="subtitle">Step 3: Get a fresh start</ThemedText>
-        <ThemedText>
-          {`When you're ready, run `}
-          <ThemedText type="defaultSemiBold">npm run reset-project</ThemedText> to get a fresh{' '}
-          <ThemedText type="defaultSemiBold">app</ThemedText> directory. This will move the current{' '}
-          <ThemedText type="defaultSemiBold">app</ThemedText> to{' '}
-          <ThemedText type="defaultSemiBold">app-example</ThemedText>.
-        </ThemedText>
-      </ThemedView>
-    </ParallaxScrollView>
+  useFocusEffect(
+    useCallback(() => {
+      listSessions().then(data => {
+        setGroups(groupByBean(data));
+        setLoading(false);
+      });
+    }, [])
+  );
+
+  // Section header — shows bean name, session count, and perfect grind info
+  const renderSectionHeader = ({ section }: { section: BeanGroup }) => (
+    <View style={styles.sectionHeader}>
+      <View style={styles.sectionTitleRow}>
+        <Text style={styles.sectionTitle} numberOfLines={1}>
+          {section.title}
+        </Text>
+        <Text style={styles.sessionCount}>
+          {section.data.length} session{section.data.length !== 1 ? 's' : ''}
+        </Text>
+      </View>
+      {section.perfectGrind && (
+        <Text style={styles.perfectLine}>
+          ⭐ Perfect grind — setting {section.perfectGrind.grindSetting}
+        </Text>
+      )}
+    </View>
+  );
+
+  // Each individual session row within a group
+  const renderItem = ({ item }: { item: Session }) => (
+    <Pressable
+      style={styles.card}
+      onPress={() => router.push({ pathname: '/view-session', params: { id: item.id } })}
+    >
+      <View style={styles.cardRow}>
+        <Text style={styles.cardDate}>{item.date}</Text>
+        {item.isPerfectGrind && <Text style={styles.starBadge}>⭐</Text>}
+      </View>
+      <View style={styles.cardChips}>
+        <Text style={styles.chip}>Grind {item.grindSetting}</Text>
+        <Text style={styles.chip}>{item.extractionTime}s</Text>
+        <Text style={styles.chip}>{item.beanWeight}g → {item.waterWeight}g</Text>
+        <Text style={styles.chip}>{item.tampPressure} tamp</Text>
+      </View>
+      {item.tastingNotes ? (
+        <Text style={styles.notesPreview} numberOfLines={1}>{item.tastingNotes}</Text>
+      ) : null}
+    </Pressable>
+  );
+
+  return (
+    <View style={styles.container}>
+      {loading ? (
+        <Text style={styles.centreText}>Loading...</Text>
+      ) : groups.length === 0 ? (
+        <View style={styles.empty}>
+          <Text style={styles.emptyIcon}>☕</Text>
+          <Text style={styles.emptyTitle}>No sessions yet</Text>
+          <Text style={styles.emptyHint}>Tap the button below to log your first brew!</Text>
+        </View>
+      ) : (
+        <SectionList
+          sections={groups}
+          keyExtractor={item => item.id}
+          renderItem={renderItem}
+          renderSectionHeader={renderSectionHeader}
+          contentContainerStyle={styles.list}
+          stickySectionHeadersEnabled={false}
+        />
+      )}
+
+      <Pressable style={styles.fab} onPress={() => router.push('/new-session')}>
+        <Text style={styles.fabText}>+ New Session</Text>
+      </Pressable>
+    </View>
   );
 }
 
+// ---------------------------------------------------------------------------
+// Styles
+// ---------------------------------------------------------------------------
 const styles = StyleSheet.create({
-  titleContainer: {
+  container: { flex: 1, backgroundColor: C.bg },
+  list: { padding: 16, paddingBottom: 100 },
+
+  sectionHeader: {
+    paddingVertical: 10,
+    paddingHorizontal: 4,
+    marginTop: 8,
+  },
+  sectionTitleRow: {
     flexDirection: 'row',
-    alignItems: 'center',
+    alignItems: 'baseline',
     gap: 8,
   },
-  stepContainer: {
-    gap: 8,
+  sectionTitle: {
+    color: C.text,
+    fontSize: 20,
+    fontWeight: 'bold',
+    flex: 1,
+  },
+  sessionCount: {
+    color: C.muted,
+    fontSize: 13,
+  },
+  perfectLine: {
+    color: C.perfect,
+    fontSize: 13,
+    fontWeight: '600',
+    marginTop: 2,
+  },
+
+  card: {
+    backgroundColor: C.card,
+    borderRadius: 10,
+    padding: 14,
     marginBottom: 8,
+    borderWidth: 1,
+    borderColor: C.border,
+    marginLeft: 8, // indent under the section header
   },
-  reactLogo: {
-    height: 178,
-    width: 290,
-    bottom: 0,
-    left: 0,
+  cardRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    marginBottom: 6,
+  },
+  cardDate: { color: C.muted, fontSize: 13 },
+  starBadge: { fontSize: 13 },
+  cardChips: { flexDirection: 'row', gap: 8, flexWrap: 'wrap' },
+  chip: { color: C.accent, fontSize: 13 },
+  notesPreview: { color: C.muted, fontSize: 12, marginTop: 6, fontStyle: 'italic' },
+
+  centreText: { color: C.muted, textAlign: 'center', marginTop: 40 },
+  empty: { flex: 1, justifyContent: 'center', alignItems: 'center', padding: 32 },
+  emptyIcon: { fontSize: 64, marginBottom: 16 },
+  emptyTitle: { color: C.text, fontSize: 20, fontWeight: '600', marginBottom: 8 },
+  emptyHint: { color: C.muted, fontSize: 15, textAlign: 'center' },
+
+  fab: {
     position: 'absolute',
+    bottom: 32,
+    alignSelf: 'center',
+    backgroundColor: C.accent,
+    paddingHorizontal: 28,
+    paddingVertical: 14,
+    borderRadius: 30,
+    elevation: 4,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.3,
+    shadowRadius: 4,
   },
+  fabText: { color: '#1C0F0A', fontSize: 16, fontWeight: 'bold' },
 });

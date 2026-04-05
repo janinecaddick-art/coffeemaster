@@ -1,24 +1,40 @@
-import { DarkTheme, DefaultTheme, ThemeProvider } from '@react-navigation/native';
 import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
-import 'react-native-reanimated';
 
-import { useColorScheme } from '@/hooks/use-color-scheme';
+// This is the root of the app — it sets up navigation and the colour theme
+// that every screen inherits.
 
 export const unstable_settings = {
   anchor: '(tabs)',
 };
 
-export default function RootLayout() {
-  const colorScheme = useColorScheme();
+const HEADER = {
+  headerStyle: { backgroundColor: '#1C0F0A' },
+  headerTintColor: '#F5E6D3',
+  headerTitleStyle: { fontWeight: 'bold' as const },
+  contentStyle: { backgroundColor: '#1C0F0A' },
+};
 
+export default function RootLayout() {
   return (
-    <ThemeProvider value={colorScheme === 'dark' ? DarkTheme : DefaultTheme}>
-      <Stack>
+    <>
+      <Stack screenOptions={HEADER}>
+        {/* The main home screen lives inside the (tabs) group */}
         <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
-        <Stack.Screen name="modal" options={{ presentation: 'modal', title: 'Modal' }} />
+
+        {/* New session slides up as a modal */}
+        <Stack.Screen
+          name="new-session"
+          options={{ title: 'New Session', presentation: 'modal', ...HEADER }}
+        />
+
+        {/* Session detail pushes onto the stack */}
+        <Stack.Screen
+          name="view-session"
+          options={{ title: 'Session Details', ...HEADER }}
+        />
       </Stack>
-      <StatusBar style="auto" />
-    </ThemeProvider>
+      <StatusBar style="light" />
+    </>
   );
 }
